@@ -263,7 +263,8 @@ private fun ConversationBubbleCard(
     val bubbleShape = message.role.bubbleShape()
     val bubbleColor = message.role.bubbleColor()
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-    val bubbleMaxWidth = minOf(screenWidth * 0.85f, 750.dp)    val bubbleShadowElevation = (if (isUser) 1.5.dp else 0.5.dp) * LocalPageBubbleOpacity.current
+    val bubbleMaxWidth = minOf(screenWidth * 0.85f, 750.dp)    
+    val bubbleShadowElevation = (if (isUser) 1.5.dp else 0.5.dp) * LocalPageBubbleOpacity.current
 
     // 气泡表面使用独立壁纸模糊参数，编辑中或流式输出中禁用点击切换操作栏。
     PageSurface(
