@@ -1,0 +1,118 @@
+
+name: Build Personal RPClient Release APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: personal-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Personal Release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Generate temporary signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          PASSWORD="$(openssl rand -hex 24)"
+          KEYSTORE="$RUNNER_TEMP/rpclient-release.jks"
+
+          keytool -genkeypair \
+            -keystore "$KEYSTORE" \
+            -storepass "$PASSWORD" \
+            -keypass "$PASSWORD" \
+            -alias rpclient \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Personal RPClient"
+
+          {
+            echo "RELEASE_STORE_FILE=$KEYSTORE"
+            echo "RELEASE_STORE_PASSWORD=$PASSWORD"
+            echo "RELEASE_KEY_ALIAS=rpclient"
+            echo "RELEASE_KEY_PASSWORD=$PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Build Release APK
+        run: |
+          ./gradlew --no-daemon \
+            -PrpclientFork=true \
+            :app:assembleRelease
+
+      - name: Verify and prepare APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p build-artifacts
+
+          APK="$(find app/build/outputs/apk/release \
+            -maxdepth 1 -type f -name '*.apk' -print -quit)"
+
+          if [[ -z "$APK" ]]; then
+            echo "::error::No Release APK found"
+            exit 1
+          fi
+
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" \
+            -type f -name apksigner -print -quit)"
+
+          if [[ -z "$APKSIGNER" ]]; then
+            echo "::error::apksigner not found"
+            exit 1
+          fi
+
+          "$APKSIGNER" verify --verbose "$APK"
+
+          APKANALYZER="$(find "$ANDROID_HOME" \
+            -type f -name apkanalyzer -print -quit)"
+
+          if [[ -z "$APKANALYZER" ]]; then
+            echo "::error::apkanalyzer not found"
+            exit 1
+          fi
+
+          PACKAGE_ID="$("$APKANALYZER" manifest application-id "$APK")"
+
+          if [[ "$PACKAGE_ID" != "me.kafuuneko.rpclient.third" ]]; then
+            echo "::error::Unexpected application ID: $PACKAGE_ID"
+            exit 1
+          fi
+
+          cp "$APK" build-artifacts/RPClient-Personal-Release.apk
+
+      - name: Upload Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: RPClient-Personal-Release
+          path: build-artifacts/RPClient-Personal-Release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Remove temporary signing key
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/rpclient-release.jks"
